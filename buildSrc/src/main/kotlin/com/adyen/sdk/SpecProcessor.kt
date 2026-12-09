@@ -9,7 +9,8 @@ object SpecProcessor {
         val json = JsonSlurper().parseText(content) as? MutableMap<String, Any>
             ?: return content
 
-        // Modify the 'openapi' field
+        // The generators read the specs as OpenAPI 3.0, so 3.1 null syntax must be rewritten before the relabel
+        nullableTypesToOpenApi30(json)
         json["openapi"] = "3.0.0"
 
         @Suppress("UNCHECKED_CAST")
@@ -27,5 +28,28 @@ object SpecProcessor {
         }
 
         return JsonOutput.prettyPrint(JsonOutput.toJson(json))
+    }
+
+    /**
+     * Shortcut until the generation reads the specs as real OpenAPI 3.1: rewrites `"type": ["string", "null"]` to
+     * the 3.0 form `"type": "string", "nullable": true`, because a type list read as 3.0 loses its type (`Object`).
+     * Any other type list cannot be written in 3.0 and is left as it is.
+     */
+    private fun nullableTypesToOpenApi30(node: Any?) {
+        when (node) {
+            is MutableMap<*, *> -> {
+                @Suppress("UNCHECKED_CAST")
+                val map = node as MutableMap<String, Any?>
+                val types = map["type"]
+                if (types is List<*>) {
+                    types.singleOrNull { it != "null" }?.let { type ->
+                        map["type"] = type
+                        if ("null" in types) map["nullable"] = true
+                    }
+                }
+                map.values.forEach { nullableTypesToOpenApi30(it) }
+            }
+            is List<*> -> node.forEach { nullableTypesToOpenApi30(it) }
+        }
     }
 }
