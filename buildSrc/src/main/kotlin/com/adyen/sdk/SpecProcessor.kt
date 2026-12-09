@@ -42,7 +42,7 @@ object SpecProcessor {
                 val map = node as MutableMap<String, Any?>
                 val types = map["type"]
                 if (types is List<*>) {
-                    types.singleOrNull { it != "null" }?.let { type ->
+                    (types.singleOrNull { it != "null" } as? String)?.let { type ->
                         map["type"] = type
                         if ("null" in types) map["nullable"] = true
                     }

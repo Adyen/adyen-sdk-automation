@@ -220,6 +220,22 @@ class SpecProcessorTest {
     }
 
     @Test
+    fun `type list whose entry is not text is left unchanged`() {
+        val schema = processedSchema(
+            """
+            {
+              "type": "object",
+              "example": {"type": [{"brand": "visa"}]},
+              "properties": {"amount": {"type": [5, "null"]}}
+            }
+            """
+        )
+
+        assertThat(schema["example"]).isEqualTo(mapOf("type" to listOf(mapOf("brand" to "visa"))))
+        assertThat(schema.property("amount")).isEqualTo(mapOf("type" to listOf(5, "null")))
+    }
+
+    @Test
     fun `example data is scanned like the rest of the file`() {
         val schema = processedSchema(
             """
