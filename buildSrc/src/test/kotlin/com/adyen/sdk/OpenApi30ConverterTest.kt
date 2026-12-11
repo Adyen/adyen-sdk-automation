@@ -5,8 +5,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 
-// Tests of the IEX-4786 workaround, run through SpecProcessor.process so the call from SpecProcessor is covered too
-class NullableTypeListsTest {
+// Run through SpecProcessor.process, so the call from SpecProcessor is covered too
+class OpenApi30ConverterTest {
 
     @Suppress("UNCHECKED_CAST")
     private fun processedSchema(schema: String, name: String = "Model"): Map<String, Any?> {
@@ -77,7 +77,7 @@ class NullableTypeListsTest {
     }
 
     @Test
-    fun `nullable type lists are converted wherever a schema can appear`() {
+    fun `nullable type lists are converted in models and request bodies`() {
         val result = SpecProcessor.process(
             """
             {
@@ -85,7 +85,6 @@ class NullableTypeListsTest {
               "paths": {
                 "/themes": {
                   "post": {
-                    "parameters": [{"name": "limit", "in": "query", "schema": {"type": ["integer", "null"]}}],
                     "requestBody": {"content": {"application/json": {"schema": {"type": ["string", "null"]}}}}
                   }
                 }
@@ -108,7 +107,7 @@ class NullableTypeListsTest {
         )
 
         assertThat(result).doesNotContain("\"null\"")
-        assertThat(Regex("\"nullable\": true").findAll(result).count()).isEqualTo(6)
+        assertThat(Regex("\"nullable\": true").findAll(result).count()).isEqualTo(5)
     }
 
     @Test
@@ -141,18 +140,24 @@ class NullableTypeListsTest {
         }
             .isInstanceOf(IllegalArgumentException::class.java)
             .hasMessage(
-                "Unsupported \"type\" [\"string\",\"integer\"] at /components/schemas/Model/properties/amount: " +
+                "Unsupported \"type\" [string, integer] at /components/schemas/Model/properties/amount: " +
                     "expected [\"<type>\", \"null\"]"
             )
     }
 
     @Test
-    fun `only a type followed by null is accepted as a type list`() {
+    fun `null may come first in the type list`() {
+        val schema = processedSchema("""{"type": "object", "properties": {"name": {"type": ["null", "string"]}}}""")
+
+        assertThat(schema.property("name")).isEqualTo(mapOf("type" to "string", "nullable" to true))
+    }
+
+    @Test
+    fun `only one schema type plus null is accepted as a type list`() {
         listOf(
             """["string", "integer", "null"]""",
             """["string", "null", "null"]""",
             """["string", "string"]""",
-            """["null", "string"]""",
             """["null", "null"]""",
             """["string"]""",
             """["null"]""",
@@ -167,39 +172,51 @@ class NullableTypeListsTest {
     }
 
     @Test
-    fun `example data is left as it is`() {
+    fun `components request bodies are converted`() {
         val result = SpecProcessor.process(
             """
             {
               "openapi": "3.1.0",
-              "paths": {
-                "/pay": {
-                  "post": {
-                    "requestBody": {"content": {"application/json": {
-                      "schema": {"type": ["string", "null"]},
-                      "examples": {"card": {"value": {"type": ["visa", "mc"], "brand": {"type": ["string", "null"]}}}}
-                    }}}
-                  }
-                }
-              },
               "components": {
-                "schemas": {
-                  "Model": {"type": "object", "example": {"type": ["visa", "null"]}}
-                },
-                "examples": {"other": {"value": {"type": ["string", "integer"]}}}
+                "requestBodies": {"B": {"content": {"application/json": {"schema": {"type": ["string", "null"]}}}}}
               }
             }
             """
         )
 
-        // Only the request body schema is rewritten; the three examples keep their lists and cause no error
-        assertThat(result).contains("\"mc\"").contains("\"visa\"")
-        assertThat(Regex("\"nullable\": true").findAll(result).count()).isEqualTo(1)
-        assertThat(result).contains("\"integer\"")
+        assertThat(result).doesNotContain("\"null\"")
+        assertThat(result).contains("\"nullable\": true")
     }
 
     @Test
-    fun `schemas named like example keys are still converted`() {
+    fun `a type list in a place that is not converted fails with its location`() {
+        val nullable = """{"type": ["string", "null"]}"""
+        val content = """{"application/json": {"schema": $nullable}}"""
+        mapOf(
+            """{"paths": {"/a": {"get": {"parameters": [{"name": "q", "in": "query", "schema": $nullable}]}}}}""" to
+                "/paths//a/get/parameters/0/schema",
+            """{"paths": {"/a": {"get": {"responses": {"200": {"content": $content}}}}}}""" to
+                "/paths//a/get/responses/200/content/application/json/schema",
+            """{"components": {"responses": {"R": {"headers": {"H": {"schema": $nullable}}}}}}""" to
+                "/components/responses/R/headers/H/schema",
+            """{"webhooks": {"w": {"post": {"requestBody": {"content": $content}}}}}""" to
+                "/webhooks/w/post/requestBody/content/application/json/schema",
+            """{"components": {"schemas": {"S": {"prefixItems": [$nullable]}}}}""" to
+                "/components/schemas/S/prefixItems/0",
+            """{"components": {"schemas": {"S": {"not": {"type": ["string", "integer"]}}}}}""" to
+                "/components/schemas/S/not",
+            """{"components": {"schemas": {"S": {"example": {"type": ["visa", "mc"]}}}}}""" to
+                "/components/schemas/S/example"
+        ).forEach { (spec, location) ->
+            assertThatThrownBy { SpecProcessor.process(spec.replaceFirst("{", """{"openapi": "3.1.0", """)) }
+                .`as`(location)
+                .isInstanceOf(IllegalArgumentException::class.java)
+                .hasMessageContaining("at $location: type lists are only converted in")
+        }
+    }
+
+    @Test
+    fun `schemas named like keywords are still converted`() {
         val result = SpecProcessor.process(
             """
             {
@@ -209,7 +226,9 @@ class NullableTypeListsTest {
                   "example": {"type": ["string", "null"]},
                   "Model": {"type": "object", "properties": {"examples": {"type": ["integer", "null"]}}}
                 },
-                "headers": {"example": {"schema": {"type": ["boolean", "null"]}}}
+                "requestBodies": {
+                  "default": {"content": {"application/json": {"schema": {"type": ["boolean", "null"]}}}}
+                }
               }
             }
             """
@@ -217,5 +236,14 @@ class NullableTypeListsTest {
 
         assertThat(result).doesNotContain("\"null\"")
         assertThat(Regex("\"nullable\": true").findAll(result).count()).isEqualTo(3)
+    }
+
+    @Test
+    fun `spec nested deeper than the limit fails with its location`() {
+        val deep = "{\"properties\": {\"a\": ".repeat(1001) + "{}" + "}}".repeat(1001)
+
+        assertThatThrownBy { processedSchema(deep) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageStartingWith("Spec is nested deeper than 1000 levels at /components/schemas/Model/properties/a/")
     }
 }

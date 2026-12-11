@@ -9,9 +9,8 @@ object SpecProcessor {
         val json = JsonSlurper().parseText(content) as? MutableMap<String, Any>
             ?: return content
 
-        // The generators read the specs as OpenAPI 3.0, so 3.1 null syntax must be rewritten before the relabel
-        NullableTypeLists.toOpenApi30(json)
-        json["openapi"] = "3.0.0"
+        // The generators read the specs as OpenAPI 3.0
+        OpenApi30Converter.convert(json)
 
         @Suppress("UNCHECKED_CAST")
         val paths = json["paths"] as? Map<String, Any>
