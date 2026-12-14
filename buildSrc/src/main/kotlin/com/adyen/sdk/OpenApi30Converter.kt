@@ -42,7 +42,7 @@ object OpenApi30Converter {
 
     // A request body has a schema per media type
     private fun convertRequestBody(body: Node) {
-        body["content"].children().forEach { media -> convertSchema(media["schema"]) }
+        body["content"].children().forEach { content -> convertSchema(content["schema"]) }
     }
 
     // Converts the schema's own type, then its fields, list items, map values and allOf/oneOf/anyOf members
