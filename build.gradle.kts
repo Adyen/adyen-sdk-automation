@@ -18,7 +18,13 @@ tasks.register<Exec>("specs") {
         assert(folder.list()?.isNotEmpty() ?: false) { "Folder cannot be empty after clone" }
         file(folder).walkTopDown().maxDepth(1).forEach { specFile ->
             if (specFile.name.endsWith(".json")) {
-                specFile.writeText(com.adyen.sdk.SpecProcessor.process(specFile.readText()))
+                try {
+                    specFile.writeText(com.adyen.sdk.SpecProcessor.process(specFile.readText()))
+                } catch (e: Exception) {
+                    // Start fresh next time: a half-processed folder would make the next run skip this task
+                    file(specsDir).deleteRecursively()
+                    throw GradleException("${specFile.name}: ${e.message}", e)
+                }
             }
         }
     }
