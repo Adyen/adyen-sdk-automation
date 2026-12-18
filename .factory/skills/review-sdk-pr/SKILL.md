@@ -2,17 +2,17 @@
 name: review-sdk-pr
 description: >-
   Reviews generated-code Adyen SDK PRs and produces a complete, deduplicated
-  change list with per-change type labels, correctness findings, and
-  release impact. Use when given an Adyen SDK GitHub PR URL or asked to review
-  generated SDK changes. Usage: /review-sdk-pr <github-pr-url>.
+  change list with per-change type labels, correctness findings, API Style
+  Guide checks, and release impact. Use when given an Adyen SDK GitHub PR URL
+  or asked to review generated SDK changes. Usage: /review-sdk-pr <github-pr-url>.
 user-invocable: true
 ---
 # Generated SDK PR Review
 
 This file defines the procedure, retrieval, boundaries, and report format.
 [REFERENCE.md](REFERENCE.md) defines the review policy: correctness criteria,
-grouping, change classification and ordering, release classification, and
-generation evidence. Read it in full before step 3.
+grouping, API Style Guide checks, change classification and ordering, release
+classification, and generation evidence. Read it in full before step 3.
 
 ## Input and scope
 
@@ -78,11 +78,42 @@ Parse `$ARGUMENTS`, or the user's review request, as one PR URL matching:
    Follow related models, serializers, callers, templates, or automation logic
    only as needed to validate a suspected defect and attribute its source.
 
-5. **Label and classify.** Apply REFERENCE.md's change types and group order,
+5. **Check the API Style Guide.** Read the current
+   [API Style Guide](https://adyen.atlassian.net/wiki/spaces/TECH/pages/356715161/API+Style+Guide)
+   (site `adyen.atlassian.net`, page ID `356715161`). Do not assume the local
+   user already has an authenticated Confluence connection.
+
+   - Discover and load the available Confluence/Atlassian tools, then attempt
+     to retrieve the page. If no tool is connected, use the host's supported
+     connection-discovery flow to look for an approved Confluence connector
+     and offer its connection/sign-in flow when available. For a configured
+     MCP server, check its reported connection/authentication status instead;
+     connector setup does not authenticate an MCP server. Do not invent tool
+     names, server names, endpoints, or connection commands.
+   - If authentication is required, notify the user immediately, not only in
+     the final report: "Confluence authentication is required to retrieve the
+     API Style Guide. Please sign in using the offered connection flow, then
+     ask me to retry." For a configured MCP server in Droid, direct the user
+     to `/mcp`, select the relevant Atlassian/Confluence server, and complete
+     authentication. If no integration is configured or offered, explain
+     that they need to connect an approved Confluence integration and sign in.
+     Never request passwords or tokens in chat or change local MCP settings.
+   - Let the user complete sign-in. Retry retrieval after they confirm it is
+     complete; do not loop on authentication failures. If access still fails,
+     report the observed cause. Distinguish missing/expired authentication
+     from missing page permissions, network errors, and unavailable tools;
+     do not claim every access failure needs authentication.
+   - Record the page version or last-updated date when available and apply
+     REFERENCE.md's API Style Guide policy to the changed public API contracts.
+     If the page cannot be retrieved, continue the SDK review, mark the guide
+     check not checked, and include the access blocker and recovery action
+     in the final report. Do not infer rules from memory or claim compliance.
+
+6. **Label and classify.** Apply REFERENCE.md's change types and group order,
    then derive the release impact from its classification table. Do not
    substitute generic SemVer assumptions.
 
-6. **Reconcile coverage** with REFERENCE.md's coverage checks, then return the
+7. **Reconcile coverage** with REFERENCE.md's coverage checks, then return the
    report.
 
 ## Delegation
@@ -107,10 +138,11 @@ context. Never return a subagent-written report or summary as the answer.
 ## Report
 
 The report is the final answer, not a summary of one. Preserve every change
-ID, group, label, rationale, evidence location, finding, release-impact field,
-and limitation. Include the full inventory even when there are no findings. If
-a hard response limit prevents complete delivery, name the undelivered change
-IDs or sections and mark delivery incomplete; never shorten silently.
+ID, group, label, rationale, evidence location, finding, API Style Guide
+observation, release-impact field, and limitation. Include the full inventory
+even when there are no findings. If a hard response limit prevents complete
+delivery, name the undelivered change IDs or sections and mark delivery
+incomplete; never shorten silently.
 
 ```markdown
 # PR #<number>: <title>
@@ -160,6 +192,21 @@ IDs or sections and mark delivery incomplete; never shorten silently.
 - Source attribution: <include when supported>
 - Recommended fix:
 
+## API Style Guide
+
+- Guide: <linked source and inspected page version or last-updated date>
+- Check status: <Checked / Partially checked / Not checked / Not applicable,
+  with scope or reason; these are not blanket compliance claims>
+
+### G1: <API-design deviation, separate from SDK correctness findings>
+
+- Related change IDs:
+- Rule: <linked section, exact requirement, and MUST/SHOULD level>
+- Evidence: <changed SDK file and line; corresponding spec evidence when available>
+- Deviation and impact: <why the rule applies, including exceptions considered>
+- Source attribution: <upstream API/spec, SDK generation, or unresolved>
+- Recommended action: <fix at the responsible source; preserve server compatibility>
+
 ## Review limitations
 
 This was a static review. Generation, builds, and tests were not run.
@@ -172,6 +219,13 @@ With no correctness findings, write under Findings:
 
 Qualify the verdict, inventory, and no-findings statement when coverage is
 incomplete.
+
+Always include the API Style Guide section. If a completed check has no
+observations, omit the G1 template and write: "No apparent API Style Guide
+deviations in the reviewed contract changes." If access or evidence is
+incomplete, state what could not be checked instead. If no public API contract
+changes, use "Not applicable" with that reason. SDK findings and guide
+observations have independent outcomes; do not imply one clears the other.
 
 ## Read-only boundaries
 

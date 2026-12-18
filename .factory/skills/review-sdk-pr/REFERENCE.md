@@ -23,8 +23,8 @@ Focus exclusively on:
 - **Validation and error handling:** missing or incorrect checks only when they
   cause demonstrably incorrect behavior.
 
-Report only high-confidence issues introduced by the PR. Do not flag style,
-formatting, subjective improvements, speculative concerns, or pre-existing
+Report only high-confidence issues introduced by the PR. Do not flag SDK code
+style, formatting, subjective improvements, speculative concerns, or pre-existing
 defects. A deliberate spec-driven API change is not automatically a bug; label
 it in the inventory instead. A compatibility finding must explain a concrete
 consumer break, not merely note that generated text changed.
@@ -33,6 +33,59 @@ Anchor each finding to an exact changed file and line whenever possible. Cite
 evidence, explain the failure scenario and user impact, and recommend an
 actionable fix. Check enough surrounding code to rule out an existing mechanism
 that already handles the suspected problem.
+
+## API Style Guide checks
+
+In addition to SDK correctness, check changed public API contracts against the
+current [API Style Guide](https://adyen.atlassian.net/wiki/spaces/TECH/pages/356715161/API+Style+Guide).
+Read the live page for each review rather than relying on a bundled rule list
+or remembered rules. The page identifies its source in `adyen-main`; inspect
+that source only if needed to resolve a specific ambiguity, using read-only
+remote access or already-available local Git objects.
+
+- Scope the check to additions and modifications introduced by the PR:
+  wire field names and values, schemas, paths, methods, headers, parameters,
+  versioning, and documented request/response behavior. Consult applicable
+  guide sections, including naming, data formats, null/absence semantics,
+  HTTP behavior, pagination, links, and compatibility. Do not audit unchanged
+  legacy contracts or apply server-internal implementation rules to SDK code.
+- Judge serialized names and values, not language-specific SDK identifiers.
+  A PascalCase SDK property with a camelCase wire name is not a deviation.
+  Do not infer server behavior that the diff, spec, and documentation cannot
+  establish; disclose material evidence gaps instead.
+- Preserve the guide's requirement levels and stated exceptions. Distinguish
+  MUST/MUST NOT violations from SHOULD/SHOULD NOT deviations; a recommendation
+  is not an unconditional requirement. Check legacy/industry-standard
+  exceptions and contextual rules before reporting. Do not invent a resolution
+  to conflicting or ambiguous wording; flag a material ambiguity as a
+  limitation or question for the API owner rather than a confirmed violation.
+- Report only concrete, evidence-backed deviations introduced by the change.
+  Put them in the separate **API Style Guide** section with stable `G1`, `G2`,
+  ... IDs, related change IDs, the linked rule and its requirement level,
+  changed file/line evidence, impact, and an actionable recommendation.
+  Attribute the issue to the API/spec, generation, or an unresolved source
+  when supported. A faithfully generated upstream design issue is not, by
+  itself, an SDK implementation bug. If the same change independently causes
+  an SDK correctness defect, report that under Findings and cross-reference
+  the guide observation rather than duplicating its explanation.
+- Never recommend changing SDK wire names, paths, types, or behavior away
+  from the server contract just to satisfy the guide. Recommend an upstream
+  API/spec fix with appropriate versioning when needed. Do not require
+  compatibility-breaking cleanup of unchanged legacy members.
+- Keep API versioning guidance distinct from SDK package SemVer. Guide
+  observations alone do not change inventory labels or release impact; use
+  this policy's code-based compatibility and release tables. State that the
+  comparison uses the current guide, not necessarily its historical version
+  when the API was designed.
+- Record the inspected guide version/date when available and the check's
+  coverage. Follow SKILL.md's connection and authentication workflow before
+  treating the guide as unavailable. Notify the user immediately when sign-in
+  or connection setup is needed, with the supported next step; do not silently
+  skip retrieval. If access fails or contract evidence is insufficient,
+  continue the SDK review, mark the guide check not checked or partially
+  checked, and include the observed blocker and recovery action in the final
+  report. Distinguish authentication from permission and other access failures.
+  Never report a clean guide check for unreviewed areas.
 
 ## Change inventory and grouping
 
@@ -106,6 +159,9 @@ to a finding or review limitation.
 - Every item has the matching emoji/type label and evidence, and appears once
   in its category. Check the category order and assign IDs in displayed order.
 - Findings reference change IDs instead of repeating the inventory.
+- The API Style Guide section states the inspected source/version and scope,
+  or why it was not checked or not applicable. Each guide observation cites
+  an applicable rule and changed contract evidence, separately from findings.
 - If coverage is incomplete, name the gap instead of claiming a complete list.
 
 ## Change classification and ordering
