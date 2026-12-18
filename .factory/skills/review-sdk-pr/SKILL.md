@@ -80,11 +80,34 @@ Parse `$ARGUMENTS`, or the user's review request, as one PR URL matching:
 
 5. **Check the API Style Guide.** Read the current
    [API Style Guide](https://adyen.atlassian.net/wiki/spaces/TECH/pages/356715161/API+Style+Guide)
-   through the authenticated Confluence tool (site `adyen.atlassian.net`, page
-   ID `356715161`). Record the page version or last-updated date when available.
-   Apply REFERENCE.md's API Style Guide policy to the changed public API
-   contracts. If access fails, disclose the gap and continue the SDK review;
-   do not infer the guide's rules from memory or claim compliance.
+   (site `adyen.atlassian.net`, page ID `356715161`). Do not assume the local
+   user already has an authenticated Confluence connection.
+
+   - Discover and load the available Confluence/Atlassian tools, then attempt
+     to retrieve the page. If no tool is connected, use the host's supported
+     connection-discovery flow to look for an approved Confluence connector
+     and offer its connection/sign-in flow when available. For a configured
+     MCP server, check its reported connection/authentication status instead;
+     connector setup does not authenticate an MCP server. Do not invent tool
+     names, server names, endpoints, or connection commands.
+   - If authentication is required, notify the user immediately, not only in
+     the final report: "Confluence authentication is required to retrieve the
+     API Style Guide. Please sign in using the offered connection flow, then
+     ask me to retry." For a configured MCP server in Droid, direct the user
+     to `/mcp`, select the relevant Atlassian/Confluence server, and complete
+     authentication. If no integration is configured or offered, explain
+     that they need to connect an approved Confluence integration and sign in.
+     Never request passwords or tokens in chat or change local MCP settings.
+   - Let the user complete sign-in. Retry retrieval after they confirm it is
+     complete; do not loop on authentication failures. If access still fails,
+     report the observed cause. Distinguish missing/expired authentication
+     from missing page permissions, network errors, and unavailable tools;
+     do not claim every access failure needs authentication.
+   - Record the page version or last-updated date when available and apply
+     REFERENCE.md's API Style Guide policy to the changed public API contracts.
+     If the page cannot be retrieved, continue the SDK review, mark the guide
+     check not checked, and include the access blocker and recovery action
+     in the final report. Do not infer rules from memory or claim compliance.
 
 6. **Label and classify.** Apply REFERENCE.md's change types and group order,
    then derive the release impact from its classification table. Do not

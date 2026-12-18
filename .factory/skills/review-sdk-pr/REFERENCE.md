@@ -78,9 +78,14 @@ remote access or already-available local Git objects.
   comparison uses the current guide, not necessarily its historical version
   when the API was designed.
 - Record the inspected guide version/date when available and the check's
-  coverage. If access fails or contract evidence is insufficient, continue
-  the SDK review, mark the guide check not checked or partially checked, and
-  name the limitation. Never report a clean guide check for unreviewed areas.
+  coverage. Follow SKILL.md's connection and authentication workflow before
+  treating the guide as unavailable. Notify the user immediately when sign-in
+  or connection setup is needed, with the supported next step; do not silently
+  skip retrieval. If access fails or contract evidence is insufficient,
+  continue the SDK review, mark the guide check not checked or partially
+  checked, and include the observed blocker and recovery action in the final
+  report. Distinguish authentication from permission and other access failures.
+  Never report a clean guide check for unreviewed areas.
 
 ## Change inventory and grouping
 
