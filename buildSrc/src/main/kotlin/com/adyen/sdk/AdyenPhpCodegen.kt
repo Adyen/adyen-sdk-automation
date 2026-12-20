@@ -28,12 +28,13 @@ class AdyenPhpCodegen : PhpClientCodegen() {
             val discPropName = discriminator.propertyBaseName ?: return@forEach
             val discProps = (model.vars + model.allVars)
                 .filter { it.baseName == discPropName }
-                .distinct()
             if (discProps.isEmpty()) return@forEach
 
             val merged = LinkedHashSet<Any>()
             model.oneOf.forEach { childName ->
-                val childProp = modelsByName[childName]?.vars?.firstOrNull { it.baseName == discPropName }
+                val childModel = modelsByName[childName]
+                val childProp = (childModel?.vars.orEmpty() + childModel?.allVars.orEmpty())
+                    .firstOrNull { it.baseName == discPropName }
                 val childValues = childProp?.allowableValues?.get("values") as? Collection<*>
                 if (!childValues.isNullOrEmpty()) {
                     merged.addAll(childValues.filterNotNull())
@@ -67,8 +68,8 @@ class AdyenPhpCodegen : PhpClientCodegen() {
         if (prop.isEnum && existing.toSet() == merged) return false
 
         val combined = LinkedHashSet<Any>().apply {
-            addAll(merged)
             addAll(existing)
+            addAll(merged)
         }
 
         prop.isEnum = true
