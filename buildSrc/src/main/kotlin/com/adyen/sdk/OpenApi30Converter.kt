@@ -5,7 +5,8 @@ package com.adyen.sdk
  *
  * The specs are OpenAPI 3.1, but the generators read them as OpenAPI 3.0. OpenAPI 3.0 has no type lists, so a field
  * written as `"type": ["string", "null"]` would lose its type and be generated as `Object` / `any`. This rewrites it
- * to the 3.0 form `"type": "string", "nullable": true` and relabels the spec as `3.0.0`.
+ * to the 3.0 form `"type": "string", "nullable": true` and relabels the spec as `3.0.0`. Nullable references are
+ * wrapped in `allOf` so OpenAPI 3.0 readers do not discard `nullable` and other siblings of `$ref`.
  *
  * Our API guidelines only allow null in request bodies (PATCH, to remove a value), never in query parameters,
  * headers, responses or webhooks. So type lists are only converted in the model schemas (`components/schemas`) and
@@ -51,6 +52,7 @@ object OpenApi30Converter {
         val fields = schema.asMutableMap() ?: return
 
         convertNullableType(fields, schema.path)
+        convertNullableReference(fields)
 
         val subSchemas = buildList {
             addAll(schema["properties"].children())
@@ -68,6 +70,14 @@ object OpenApi30Converter {
         }
         schema["type"] = baseType
         schema["nullable"] = true
+    }
+
+    private fun convertNullableReference(schema: MutableMap<String, Any?>) {
+        if (schema["nullable"] != true) return
+        val reference = schema["\$ref"] as? String ?: return
+        val members = schema["allOf"] as? List<*> ?: emptyList<Any>()
+        schema["allOf"] = listOf(mapOf("\$ref" to reference)) + members
+        schema.remove("\$ref")
     }
 
     // A nullable type list is one schema type plus "null", in either order
