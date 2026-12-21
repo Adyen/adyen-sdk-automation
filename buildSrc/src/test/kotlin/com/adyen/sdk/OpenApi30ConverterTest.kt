@@ -19,6 +19,160 @@ class OpenApi30ConverterTest {
     private fun Map<String, Any?>.property(name: String) = (this["properties"] as Map<String, Any?>)[name] as Map<String, Any?>
 
     @Test
+    @Suppress("UNCHECKED_CAST")
+    fun `injected reference member can be modified before serialization`() {
+        val schema = mutableMapOf<String, Any>("\$ref" to "#/components/schemas/Hardware", "nullable" to true)
+        val spec = mutableMapOf<String, Any>("components" to mapOf("schemas" to mapOf("Model" to schema)))
+
+        OpenApi30Converter.convert(spec)
+
+        val reference = (schema["allOf"] as List<MutableMap<String, Any?>>).single()
+        reference["description"] = "Added by a later processing step."
+
+        assertThat(reference).isEqualTo(
+            mapOf(
+                "\$ref" to "#/components/schemas/Hardware",
+                "description" to "Added by a later processing step."
+            )
+        )
+    }
+
+    @Test
+    fun `nullable reference becomes allOf while preserving its sibling keywords`() {
+        val schema = processedSchema(
+            """
+            {
+              "type": "object",
+              "properties": {
+                "hardware": {
+                  "${'$'}ref": "#/components/schemas/Hardware",
+                  "nullable": true,
+                  "description": "Settings for terminal hardware features.",
+                  "readOnly": false,
+                  "x-setting": "hardware"
+                }
+              }
+            }
+            """
+        )
+
+        assertThat(schema.property("hardware")).isEqualTo(
+            mapOf(
+                "allOf" to listOf(mapOf("\$ref" to "#/components/schemas/Hardware")),
+                "nullable" to true,
+                "description" to "Settings for terminal hardware features.",
+                "readOnly" to false,
+                "x-setting" to "hardware"
+            )
+        )
+    }
+
+    @Test
+    fun `nullable reference preserves existing composition members`() {
+        val schema = processedSchema(
+            """
+            {
+              "type": "object",
+              "properties": {
+                "hardware": {
+                  "${'$'}ref": "#/components/schemas/Hardware",
+                  "nullable": true,
+                  "allOf": [{"maxProperties": 3}],
+                  "anyOf": [{"type": "object"}]
+                }
+              }
+            }
+            """
+        )
+
+        assertThat(schema.property("hardware")).isEqualTo(
+            mapOf(
+                "allOf" to listOf(mapOf("\$ref" to "#/components/schemas/Hardware"), mapOf("maxProperties" to 3)),
+                "anyOf" to listOf(mapOf("type" to "object")),
+                "nullable" to true
+            )
+        )
+    }
+
+    @Test
+    fun `non nullable references and nullable arrays are left unchanged`() {
+        val schema = processedSchema(
+            """
+            {
+              "type": "object",
+              "properties": {
+                "reference": {"${'$'}ref": "#/components/schemas/Other", "nullable": false},
+                "gratuities": {
+                  "type": "array",
+                  "nullable": true,
+                  "items": {"${'$'}ref": "#/components/schemas/Gratuity"}
+                }
+              }
+            }
+            """
+        )
+
+        assertThat(schema.property("reference")).isEqualTo(mapOf("\$ref" to "#/components/schemas/Other", "nullable" to false))
+        assertThat(schema.property("gratuities")).isEqualTo(
+            mapOf("type" to "array", "nullable" to true, "items" to mapOf("\$ref" to "#/components/schemas/Gratuity"))
+        )
+    }
+
+    @Test
+    fun `nullable references are converted in nested schemas and request bodies only`() {
+        val nullable = """{"${'$'}ref": "#/components/schemas/Other", "nullable": true}"""
+        val result = SpecProcessor.process(
+            """
+            {
+              "openapi": "3.1.0",
+              "components": {
+                "schemas": {
+                  "Model": {
+                    "type": "object",
+                    "additionalProperties": $nullable,
+                    "properties": {
+                      "list": {"type": "array", "items": $nullable},
+                      "choice": {"oneOf": [$nullable], "anyOf": [$nullable], "allOf": [$nullable]}
+                    },
+                    "example": $nullable
+                  }
+                },
+                "requestBodies": {"B": {"content": {"application/json": {"schema": $nullable}}}},
+                "responses": {"R": {"content": {"application/json": {"schema": $nullable}}}}
+              },
+              "paths": {
+                "/test": {
+                  "patch": {
+                    "requestBody": {"content": {"application/json": {"schema": $nullable}}},
+                    "parameters": [{"name": "q", "in": "query", "schema": $nullable}]
+                  }
+                }
+              }
+            }
+            """
+        )
+
+        assertThat(Regex("\"allOf\": \\[").findAll(result).count()).isEqualTo(8)
+        assertThat(Regex("\"nullable\": true").findAll(result).count()).isEqualTo(10)
+    }
+
+    @Test
+    fun `converting a nullable reference twice does not add another wrapper`() {
+        val input = """
+            {
+              "openapi": "3.1.0",
+              "components": {"schemas": {"Model": {
+                "type": "object",
+                "properties": {"hardware": {"${'$'}ref": "#/components/schemas/Hardware", "nullable": true}}
+              }}}
+            }
+        """.trimIndent()
+        val converted = SpecProcessor.process(input)
+
+        assertThat(SpecProcessor.process(converted)).isEqualTo(converted)
+    }
+
+    @Test
     fun `nullable type list becomes a single type with nullable true`() {
         // The two shapes of ThemeUpdateRequest.name and InPersonDonationSettingsUpdate.promptTimeoutMs (Management v3)
         val schema = processedSchema(
