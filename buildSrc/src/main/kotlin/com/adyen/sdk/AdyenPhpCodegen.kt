@@ -26,7 +26,7 @@ class AdyenPhpCodegen : PhpClientCodegen() {
         val result = super.postProcessAllModels(objs)
 
         val modelsByName = result.values
-            .flatMap { it.models }
+            .flatMap { it.models.orEmpty() }
             .map { it.model }
             .associateBy { it.classname }
 
@@ -56,7 +56,7 @@ class AdyenPhpCodegen : PhpClientCodegen() {
             if (model.oneOf.isEmpty()) return@forEach
 
             val discPropName = discriminator.propertyBaseName ?: return@forEach
-            val discProps = (model.vars + model.allVars)
+            val discProps = (model.vars.orEmpty() + model.allVars.orEmpty())
                 .filter { it.baseName == discPropName }
             if (discProps.isEmpty()) return@forEach
 
@@ -124,7 +124,7 @@ class AdyenPhpCodegen : PhpClientCodegen() {
                 interfacesByModel.getOrPut(it) { sortedSetOf() }.add(interfaceName)
             }
 
-            val wrapperModels = result.values.first { map -> map.models.any { it.model === wrapper } }
+            val wrapperModels = result.values.first { map -> map.models.orEmpty().any { it.model === wrapper } }
             val interfaceModel = CodegenModel().apply {
                 name = interfaceName
                 classname = interfaceName
@@ -151,8 +151,8 @@ class AdyenPhpCodegen : PhpClientCodegen() {
         )
         modelsByName.values.forEach { model ->
             listOf(
-                model.vars, model.allVars, model.requiredVars,
-                model.optionalVars, model.readOnlyVars, model.readWriteVars
+                model.vars.orEmpty(), model.allVars.orEmpty(), model.requiredVars.orEmpty(),
+                model.optionalVars.orEmpty(), model.readOnlyVars.orEmpty(), model.readWriteVars.orEmpty()
             ).flatten().forEach { prop ->
                 val dataType = prop.dataType ?: return@forEach
                 val docType = wrapperReference.replace(dataType) { interfaceByWrapper.getValue(it.value) }
@@ -171,12 +171,12 @@ class AdyenPhpCodegen : PhpClientCodegen() {
         val roots = webhookPayloadSchemaNames()
             .mapNotNull { modelsByName[toModelName(it)] }
             .filter { model ->
-                model.vendorExtensions[VE_WEBHOOK_ROOT] != true && model.vars.none { it.baseName == "type" }
+                model.vendorExtensions[VE_WEBHOOK_ROOT] != true && model.vars.orEmpty().none { it.baseName == "type" }
             }
             .distinctBy { it.classname }
             .sortedBy { it.classname }
             .map { model ->
-                val requiredFields = model.requiredVars.map { it.baseName }.distinct().sorted()
+                val requiredFields = model.requiredVars.orEmpty().map { it.baseName }.distinct().sorted()
                 check(requiredFields.isNotEmpty()) {
                     "Webhook payload ${model.classname} has no `type` attribute and no required fields to identify it"
                 }
@@ -221,7 +221,7 @@ class AdyenPhpCodegen : PhpClientCodegen() {
                 .mapNotNull { modelsByName[it] }
             val discriminatorName = wrapper.discriminator?.propertyBaseName
 
-            wrapper.vars.map { it.baseName }.distinct().filter { it != discriminatorName }.forEach { name ->
+            wrapper.vars.orEmpty().map { it.baseName }.distinct().filter { it != discriminatorName }.forEach { name ->
                 val wrapperProps = propertiesNamed(wrapper, name)
                 val declaring = variants.mapNotNull { variant -> propertiesNamed(variant, name).firstOrNull() }
                 if (declaring.isEmpty() || (wrapperProps + declaring).any { it.isContainer }) return@forEach
@@ -241,8 +241,8 @@ class AdyenPhpCodegen : PhpClientCodegen() {
 
     private fun propertiesNamed(model: CodegenModel, baseName: String): List<CodegenProperty> =
         listOf(
-            model.vars, model.allVars, model.requiredVars,
-            model.optionalVars, model.readOnlyVars, model.readWriteVars
+            model.vars.orEmpty(), model.allVars.orEmpty(), model.requiredVars.orEmpty(),
+            model.optionalVars.orEmpty(), model.readOnlyVars.orEmpty(), model.readWriteVars.orEmpty()
         ).flatten().filter { it.baseName == baseName }.distinctBy { System.identityHashCode(it) }
 
     private fun enumValues(prop: CodegenProperty): List<Any>? =
@@ -273,9 +273,10 @@ class AdyenPhpCodegen : PhpClientCodegen() {
         if (prop.enumName.isNullOrBlank()) {
             prop.enumName = toEnumName(prop)
         }
-        val allowable = prop.allowableValues ?: HashMap<String, Any>().also { prop.allowableValues = it }
+        val allowable = prop.allowableValues?.toMutableMap() ?: HashMap()
         allowable["values"] = combined.toList()
         allowable.remove("enumVars")
+        prop.allowableValues = allowable
         updateCodegenPropertyEnum(prop)
         return true
     }
