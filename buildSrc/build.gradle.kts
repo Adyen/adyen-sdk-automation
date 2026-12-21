@@ -23,4 +23,5 @@ dependencies {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+    providers.gradleProperty("javaTemplateDir").orNull?.let { systemProperty("javaTemplateDir", it) }
 }
