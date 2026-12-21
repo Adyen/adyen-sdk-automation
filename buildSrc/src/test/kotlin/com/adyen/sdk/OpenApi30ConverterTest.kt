@@ -19,6 +19,25 @@ class OpenApi30ConverterTest {
     private fun Map<String, Any?>.property(name: String) = (this["properties"] as Map<String, Any?>)[name] as Map<String, Any?>
 
     @Test
+    @Suppress("UNCHECKED_CAST")
+    fun `injected reference member can be modified before serialization`() {
+        val schema = mutableMapOf<String, Any>("\$ref" to "#/components/schemas/Hardware", "nullable" to true)
+        val spec = mutableMapOf<String, Any>("components" to mapOf("schemas" to mapOf("Model" to schema)))
+
+        OpenApi30Converter.convert(spec)
+
+        val reference = (schema["allOf"] as List<MutableMap<String, Any?>>).single()
+        reference["description"] = "Added by a later processing step."
+
+        assertThat(reference).isEqualTo(
+            mapOf(
+                "\$ref" to "#/components/schemas/Hardware",
+                "description" to "Added by a later processing step."
+            )
+        )
+    }
+
+    @Test
     fun `nullable reference becomes allOf while preserving its sibling keywords`() {
         val schema = processedSchema(
             """

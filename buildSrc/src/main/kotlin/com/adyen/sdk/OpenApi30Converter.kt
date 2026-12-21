@@ -76,7 +76,7 @@ object OpenApi30Converter {
         if (schema["nullable"] != true) return
         val reference = schema["\$ref"] as? String ?: return
         val members = schema["allOf"] as? List<*> ?: emptyList<Any>()
-        schema["allOf"] = listOf(mapOf("\$ref" to reference)) + members
+        schema["allOf"] = listOf(mutableMapOf("\$ref" to reference)) + members
         schema.remove("\$ref")
     }
 
