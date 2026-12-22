@@ -173,7 +173,7 @@ class AdyenPhpCodegen : PhpClientCodegen() {
     }
 
     private fun propertiesNamed(model: CodegenModel, baseName: String): List<CodegenProperty> =
-        allProperties(model).filter { it.baseName == baseName }.distinctBy { System.identityHashCode(it) }
+        allProperties(model).filter { it.baseName == baseName }
 
     private fun enumValues(prop: CodegenProperty): List<Any>? =
         (prop.allowableValues?.get("values") as? Collection<*>)?.filterNotNull()
