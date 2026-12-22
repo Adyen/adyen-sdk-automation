@@ -17,7 +17,7 @@ class AdyenPhpCodegen : PhpClientCodegen() {
         val result = super.postProcessAllModels(objs)
 
         val modelsByName = result.values
-            .flatMap { it.models }
+            .flatMap { it.models.orEmpty() }
             .map { it.model }
             .associateBy { it.classname }
 
@@ -26,7 +26,7 @@ class AdyenPhpCodegen : PhpClientCodegen() {
             if (model.oneOf.isEmpty()) return@forEach
 
             val discPropName = discriminator.propertyBaseName ?: return@forEach
-            val discProps = (model.vars + model.allVars)
+            val discProps = (model.vars.orEmpty() + model.allVars.orEmpty())
                 .filter { it.baseName == discPropName }
             if (discProps.isEmpty()) return@forEach
 
@@ -76,9 +76,11 @@ class AdyenPhpCodegen : PhpClientCodegen() {
         if (prop.enumName.isNullOrBlank()) {
             prop.enumName = toEnumName(prop)
         }
-        val allowable = prop.allowableValues ?: HashMap<String, Any>().also { prop.allowableValues = it }
+        // allowableValues may be shared with the variant property or immutable, so edit a copy
+        val allowable = prop.allowableValues?.toMutableMap() ?: HashMap()
         allowable["values"] = combined.toList()
         allowable.remove("enumVars")
+        prop.allowableValues = allowable
         updateCodegenPropertyEnum(prop)
         return true
     }
