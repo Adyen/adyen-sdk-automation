@@ -2,6 +2,7 @@ package com.adyen.sdk
 
 import groovy.json.JsonOutput
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.openapitools.codegen.DefaultGenerator
@@ -137,5 +138,161 @@ class AdyenPhpCodegenTest {
             .contains("const TYPE_SCHEME = 'scheme';")
             .contains("const TYPE_APPLEPAY = 'applepay';")
             .doesNotContain("LEGACY_ALIAS")
+    }
+    private fun generateWithDumpTemplate(outputDir: Path, schemas: Map<String, Any>): Path {
+        val templateDir = Files.createDirectories(outputDir.resolve("templates"))
+        Files.writeString(
+            templateDir.resolve("model.mustache"),
+            """
+            {{#models}}{{#model}}class={{classname}}
+            isInterface={{#vendorExtensions.x-adyen-oneof-interface}}true{{/vendorExtensions.x-adyen-oneof-interface}}
+            wrapper={{vendorExtensions.x-adyen-oneof-wrapper}}
+            implements={{#vendorExtensions.x-adyen-oneof-interfaces}}{{.}};{{/vendorExtensions.x-adyen-oneof-interfaces}}
+            {{#vars}}
+            var {{name}} type={{{dataType}}} doc={{{vendorExtensions.x-adyen-doc-type}}}
+            {{/vars}}
+            {{/model}}{{/models}}
+            """.trimIndent()
+        )
+
+        val specFile = outputDir.resolve("spec.json")
+        Files.writeString(
+            specFile,
+            JsonOutput.toJson(
+                mapOf(
+                    "openapi" to "3.0.3",
+                    "info" to mapOf("title" to "Test", "version" to "1"),
+                    "paths" to emptyMap<String, Any>(),
+                    "components" to mapOf("schemas" to schemas)
+                )
+            )
+        )
+
+        val configurator = CodegenConfigurator().apply {
+            setGeneratorName("com.adyen.sdk.AdyenPhpCodegen")
+            setInputSpec(specFile.toString())
+            setOutputDir(outputDir.resolve("out").toString())
+            setTemplateDir(templateDir.toString())
+            setModelPackage("Model\\Test")
+            setApiPackage("Service\\Test")
+            setValidateSpec(false)
+            addAdditionalProperty("variableNamingConvention", "camelCase")
+            addAdditionalProperty("invokerPackage", "Adyen")
+            addAdditionalProperty("packageName", "Adyen")
+            addGlobalProperty("models", "")
+            addGlobalProperty("modelDocs", "false")
+            addGlobalProperty("modelTests", "false")
+        }
+
+        try {
+            DefaultGenerator(false).opts(configurator.toClientOptInput()).generate()
+        } finally {
+            GlobalSettings.reset()
+        }
+
+        return outputDir.resolve("out/lib/Model/Test")
+    }
+
+    private fun ref(name: String) = mapOf("\$ref" to "#/components/schemas/$name")
+
+    private fun variant(vararg kinds: String) = mapOf(
+        "type" to "object",
+        "properties" to mapOf("kind" to mapOf("type" to "string", "enum" to kinds.toList()))
+    )
+
+    private fun wrapper(variants: List<String>, mapping: Map<String, String>) = mapOf(
+        "discriminator" to mapOf(
+            "propertyName" to "kind",
+            "mapping" to mapping.mapValues { "#/components/schemas/${it.value}" }
+        ),
+        "oneOf" to variants.map { ref(it) }
+    )
+
+    private fun oneOfInterfaceSchemas(): LinkedHashMap<String, Any> = linkedMapOf(
+        "Alpha" to variant("alpha"),
+        "Beta" to variant("beta"),
+        "Gamma" to variant("gamma"),
+        // Gamma is reachable only through the discriminator mapping, not through oneOf
+        "Pet" to wrapper(listOf("Alpha", "Beta"), mapOf("alpha" to "Alpha", "beta" to "Beta", "gamma" to "Gamma")),
+        "Toy" to wrapper(listOf("Beta"), mapOf("beta" to "Beta")),
+        "Animal" to mapOf(
+            "type" to "object",
+            "required" to listOf("animalType"),
+            "properties" to mapOf("animalType" to mapOf("type" to "string")),
+            "discriminator" to mapOf(
+                "propertyName" to "animalType",
+                "mapping" to mapOf("dog" to "#/components/schemas/Dog")
+            )
+        ),
+        "Dog" to mapOf(
+            "allOf" to listOf(
+                ref("Animal"),
+                mapOf("type" to "object", "properties" to mapOf("bark" to mapOf("type" to "boolean")))
+            )
+        ),
+        "Owner" to mapOf(
+            "type" to "object",
+            "properties" to mapOf(
+                "pet" to ref("Pet"),
+                "pets" to mapOf("type" to "array", "items" to ref("Pet")),
+                "toy" to ref("Toy"),
+                "animal" to ref("Animal"),
+                "name" to mapOf("type" to "string")
+            )
+        )
+    )
+
+    @Test
+    fun `generates a marker interface per oneOf wrapper`(@TempDir tempDir: Path) {
+        val models = generateWithDumpTemplate(tempDir, oneOfInterfaceSchemas())
+
+        assertThat(Files.readString(models.resolve("PetInterface.php")))
+            .contains("class=PetInterface\n")
+            .contains("isInterface=true\n")
+            .contains("wrapper=Pet\n")
+        assertThat(Files.readString(models.resolve("ToyInterface.php")))
+            .contains("wrapper=Toy\n")
+        assertThat(Files.readString(models.resolve("Pet.php"))).contains("isInterface=\n")
+    }
+
+    @Test
+    fun `wrappers and variants implement every interface they belong to`(@TempDir tempDir: Path) {
+        val models = generateWithDumpTemplate(tempDir, oneOfInterfaceSchemas())
+
+        assertThat(Files.readString(models.resolve("Pet.php"))).contains("implements=PetInterface;\n")
+        assertThat(Files.readString(models.resolve("Alpha.php"))).contains("implements=PetInterface;\n")
+        assertThat(Files.readString(models.resolve("Beta.php"))).contains("implements=PetInterface;ToyInterface;\n")
+        assertThat(Files.readString(models.resolve("Gamma.php"))).contains("implements=PetInterface;\n")
+        assertThat(Files.readString(models.resolve("Owner.php"))).contains("implements=\n")
+    }
+
+    @Test
+    fun `property docblock types use the interface while openAPITypes keep the wrapper`(@TempDir tempDir: Path) {
+        val owner = Files.readString(generateWithDumpTemplate(tempDir, oneOfInterfaceSchemas()).resolve("Owner.php"))
+
+        assertThat(owner)
+            .contains("var pet type=\\Adyen\\Model\\Test\\Pet doc=\\Adyen\\Model\\Test\\PetInterface\n")
+            .contains("var pets type=\\Adyen\\Model\\Test\\Pet[] doc=\\Adyen\\Model\\Test\\PetInterface[]\n")
+            .contains("var toy type=\\Adyen\\Model\\Test\\Toy doc=\\Adyen\\Model\\Test\\ToyInterface\n")
+            .contains("var animal type=\\Adyen\\Model\\Test\\Animal doc=\n")
+            .contains("var name type=string doc=\n")
+    }
+
+    @Test
+    fun `allOf inheritance with a discriminator gets no interface`(@TempDir tempDir: Path) {
+        val models = generateWithDumpTemplate(tempDir, oneOfInterfaceSchemas())
+
+        assertThat(models.resolve("AnimalInterface.php")).doesNotExist()
+        assertThat(Files.readString(models.resolve("Animal.php"))).contains("implements=\n")
+        assertThat(Files.readString(models.resolve("Dog.php"))).contains("implements=\n")
+    }
+
+    @Test
+    fun `fails when a schema already uses the interface name`(@TempDir tempDir: Path) {
+        val schemas = oneOfInterfaceSchemas().apply { put("PetInterface", variant("other")) }
+
+        assertThatThrownBy { generateWithDumpTemplate(tempDir, schemas) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("Cannot generate oneOf interface PetInterface")
     }
 }
