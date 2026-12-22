@@ -113,7 +113,12 @@ Parse `$ARGUMENTS`, or the user's review request, as one PR URL matching:
    then derive the release impact from its classification table. Do not
    substitute generic SemVer assumptions.
 
-7. **Reconcile coverage** with REFERENCE.md's coverage checks, then return the
+7. **Recommend commit grouping for large PRs.** If the verified changed-file
+   count exceeds 50, apply REFERENCE.md's commit-grouping policy and include
+   concrete groups in the report. This is advice only, not a correctness
+   finding or permission to rewrite commits.
+
+8. **Reconcile coverage** with REFERENCE.md's coverage checks, then return the
    report.
 
 ## Delegation
@@ -211,7 +216,15 @@ incomplete; never shorten silently.
 
 This was a static review. Generation, builds, and tests were not run.
 <Relevant access, coverage, or generation-input uncertainty, if any>
+
+## Commit organization
+
+<For PRs with more than 50 changed files: recommend multiple commits grouping
+related changes, name the proposed groups and their related change IDs or
+paths, or explain why the existing commits already provide suitable groups.>
 ```
+
+Omit Commit organization when the PR changes 50 files or fewer.
 
 With no correctness findings, write under Findings:
 

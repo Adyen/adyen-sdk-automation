@@ -143,6 +143,25 @@ Examples, when supported by the actual diff:
   `StoredPaymentMethodRequest`, `PaymentResponse`, `PaymentDetailsResponse`, and
   `StoredPaymentMethodResource` become one OPI-support item.
 
+### Commit grouping for large PRs
+
+When the verified PR changed-file count exceeds 50 (51 or more), recommend
+splitting the changes across multiple commits that group related changes.
+Use the complete file count, including generated files and bookkeeping, not
+the number of consolidated inventory items.
+
+- Propose concrete groups based on the reviewed diff, such as a feature and
+  its supporting models, a related set of API contract changes, or a repeated
+  generator/template change. Reference change IDs or representative paths.
+- Keep each logical change and its required supporting files together; do not
+  split solely to hit an arbitrary file count per commit.
+- Inspect the existing commits first. If they already provide suitable
+  related-change groups, acknowledge that instead of recommending redundant
+  splitting.
+- Present this as non-blocking review advice under **Commit organization**,
+  separate from correctness findings and release impact. Do not rewrite
+  history, create commits, or split the PR yourself.
+
 ### Reporting exclusions
 
 Pure generation bookkeeping is not a user-facing change: `sdk-generation-log`
