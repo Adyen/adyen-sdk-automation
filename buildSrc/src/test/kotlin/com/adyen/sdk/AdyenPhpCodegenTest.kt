@@ -150,6 +150,7 @@ class AdyenPhpCodegenTest {
             implements={{#vendorExtensions.x-adyen-oneof-interfaces}}{{.}};{{/vendorExtensions.x-adyen-oneof-interfaces}}
             {{#vars}}
             var {{name}} type={{{dataType}}} doc={{{vendorExtensions.x-adyen-doc-type}}}
+            enum {{name}}={{#isEnum}}{{#allowableValues}}{{#values}}{{.}};{{/values}}{{/allowableValues}}{{/isEnum}}
             {{/vars}}
             {{/model}}{{/models}}
             """.trimIndent()
@@ -294,5 +295,86 @@ class AdyenPhpCodegenTest {
         assertThatThrownBy { generateWithDumpTemplate(tempDir, schemas) }
             .isInstanceOf(IllegalStateException::class.java)
             .hasMessageContaining("Cannot generate oneOf interface PetInterface")
+    }
+    private fun stringProp(vararg values: String): Map<String, Any> =
+        if (values.isEmpty()) mapOf("type" to "string") else mapOf("type" to "string", "enum" to values.toList())
+
+    private fun objectSchema(required: List<String>, properties: Map<String, Any>) =
+        mapOf("type" to "object", "required" to required, "properties" to properties)
+
+    private fun trackingSchemas(): LinkedHashMap<String, Any> = linkedMapOf(
+        "Confirmation" to objectSchema(
+            listOf("type", "status"),
+            mapOf("type" to stringProp("confirmation"), "status" to stringProp("credited", "accepted"))
+        ),
+        "Estimation" to objectSchema(
+            listOf("type", "estimatedArrivalTime"),
+            mapOf("type" to stringProp("estimation"), "estimatedArrivalTime" to stringProp())
+        ),
+        "InternalReview" to objectSchema(
+            listOf("type", "status"),
+            mapOf(
+                "type" to stringProp("internalReview"),
+                "status" to stringProp("pending", "failed"),
+                "reason" to stringProp("refusedForRegulatoryReasons")
+            )
+        ),
+        "Tracking" to mapOf(
+            "discriminator" to mapOf(
+                "propertyName" to "type",
+                "mapping" to mapOf(
+                    "confirmation" to "#/components/schemas/Confirmation",
+                    "estimation" to "#/components/schemas/Estimation",
+                    "internalReview" to "#/components/schemas/InternalReview"
+                )
+            ),
+            "oneOf" to listOf(ref("Confirmation"), ref("Estimation"), ref("InternalReview"))
+        )
+    )
+
+    @Test
+    fun `shared enum properties merge the values of every variant`(@TempDir tempDir: Path) {
+        val tracking = Files.readString(generateWithDumpTemplate(tempDir, trackingSchemas()).resolve("Tracking.php"))
+
+        assertThat(tracking)
+            .contains("enum status=pending;failed;credited;accepted;\n")
+            .contains("enum type=confirmation;estimation;internalReview;\n")
+            .contains("enum estimatedArrivalTime=\n")
+    }
+
+    @Test
+    fun `a property declared by a single variant keeps its own values`(@TempDir tempDir: Path) {
+        val tracking = Files.readString(generateWithDumpTemplate(tempDir, trackingSchemas()).resolve("Tracking.php"))
+
+        assertThat(tracking).contains("enum reason=refusedForRegulatoryReasons;\n")
+    }
+
+    private fun paymentMethodSchemas(variantOrder: List<String>): LinkedHashMap<String, Any> {
+        val schemas = linkedMapOf<String, Any>(
+            "ApplePay" to objectSchema(
+                listOf("type"),
+                mapOf("type" to stringProp("applepay"), "subtype" to stringProp("express", "sdk"))
+            ),
+            "Twint" to objectSchema(
+                listOf("type"),
+                mapOf("type" to stringProp("twint"), "subtype" to stringProp())
+            )
+        )
+        schemas["PaymentMethod"] = mapOf("oneOf" to variantOrder.map { ref(it) })
+        return schemas
+    }
+
+    @Test
+    fun `a shared property stays a plain string when any variant leaves it free-form`(@TempDir tempDir: Path) {
+        listOf(listOf("Twint", "ApplePay"), listOf("ApplePay", "Twint")).forEachIndexed { index, order ->
+            val models = generateWithDumpTemplate(tempDir.resolve("run$index"), paymentMethodSchemas(order))
+
+            assertThat(Files.readString(models.resolve("PaymentMethod.php")))
+                .describedAs("variant order $order")
+                .contains("enum subtype=\n")
+            assertThat(Files.readString(models.resolve("ApplePay.php")))
+                .describedAs("variant order $order")
+                .contains("enum subtype=express;sdk;\n")
+        }
     }
 }

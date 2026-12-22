@@ -11,7 +11,8 @@ import org.openapitools.codegen.model.ModelsMap
  *
  * OpenAPI Generator flattens `oneOf` models into a single PHP class. When variants
  * share a discriminator property (like `taxCountryCode` or `script`), the last variant
- * overwrites the earlier enum values. This merges all variant values back together.
+ * overwrites the earlier enum values. This merges all variant values back together, for the
+ * discriminator and for other properties the variants share.
  *
  * It also generates a marker interface per `oneOf` wrapper, so docblocks can name a type
  * that covers both the wrapper and the variants the deserializer returns.
@@ -27,6 +28,7 @@ class AdyenPhpCodegen : PhpClientCodegen() {
             .associateBy { it.classname }
 
         mergeDiscriminatorEnums(modelsByName)
+        mergeSharedVariantEnums(modelsByName)
         addOneOfInterfaces(result, modelsByName)
 
         return result
@@ -137,6 +139,52 @@ class AdyenPhpCodegen : PhpClientCodegen() {
             model.optionalVars.orEmpty(), model.readOnlyVars.orEmpty(), model.readWriteVars.orEmpty()
         ).flatten()
 
+    /**
+     * OpenAPI Generator flattens all variants of a `oneOf` into the wrapper, so a property that
+     * several variants share takes the definition of whichever variant came last. A shared
+     * property becomes an enum of all their values only when every variant declaring it is
+     * an enum; when any of them is a free-form string, it stays a plain string.
+     */
+    private fun mergeSharedVariantEnums(modelsByName: Map<String, CodegenModel>) {
+        modelsByName.values.filter { it.oneOf.isNotEmpty() }.forEach { wrapper ->
+            val mappedVariants = wrapper.discriminator?.mappedModels.orEmpty().mapNotNull { it.modelName }
+            val variants = (wrapper.oneOf + mappedVariants)
+                .filter { it != wrapper.classname }
+                .distinct()
+                .mapNotNull { modelsByName[it] }
+            val discriminatorName = wrapper.discriminator?.propertyBaseName
+
+            wrapper.vars.orEmpty().map { it.baseName }.distinct().filter { it != discriminatorName }.forEach { name ->
+                val wrapperProps = propertiesNamed(wrapper, name)
+                val declaring = variants.mapNotNull { variant -> propertiesNamed(variant, name).firstOrNull() }
+                if (declaring.isEmpty() || (wrapperProps + declaring).any { it.isContainer }) return@forEach
+
+                if (declaring.all { it.isEnum && !enumValues(it).isNullOrEmpty() }) {
+                    val merged = LinkedHashSet<Any>()
+                    declaring.forEach { merged.addAll(enumValues(it).orEmpty()) }
+                    wrapperProps.forEach { mergeEnumValues(it, merged) }
+                } else if (declaring.any { it.isString && !it.isEnum && !it.isEnumRef }) {
+                    wrapperProps.filter { it.isEnum }.forEach(::clearEnum)
+                }
+            }
+
+            wrapper.hasEnums = wrapper.vars.orEmpty().any { it.isEnum }
+        }
+    }
+
+    private fun propertiesNamed(model: CodegenModel, baseName: String): List<CodegenProperty> =
+        allProperties(model).filter { it.baseName == baseName }.distinctBy { System.identityHashCode(it) }
+
+    private fun enumValues(prop: CodegenProperty): List<Any>? =
+        (prop.allowableValues?.get("values") as? Collection<*>)?.filterNotNull()
+
+    private fun clearEnum(prop: CodegenProperty) {
+        prop.isEnum = false
+        prop._enum = null
+        prop.allowableValues = null
+        prop.enumName = null
+        prop.datatypeWithEnum = prop.dataType
+    }
     private fun mergeEnumValues(prop: CodegenProperty, merged: LinkedHashSet<Any>): Boolean {
         val existing = (prop.allowableValues?.get("values") as? Collection<*>)
             ?.filterNotNull()
