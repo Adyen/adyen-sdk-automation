@@ -135,7 +135,7 @@ class AdyenPhpCodegen : PhpClientCodegen() {
         listOf(
             model.vars.orEmpty(), model.allVars.orEmpty(), model.requiredVars.orEmpty(),
             model.optionalVars.orEmpty(), model.readOnlyVars.orEmpty(), model.readWriteVars.orEmpty()
-        ).flatten()
+        ).flatten().distinctBy { System.identityHashCode(it) }
 
     private fun mergeEnumValues(prop: CodegenProperty, merged: LinkedHashSet<Any>): Boolean {
         val existing = (prop.allowableValues?.get("values") as? Collection<*>)
