@@ -137,7 +137,7 @@ class AdyenPhpCodegen : PhpClientCodegen() {
         listOf(
             model.vars.orEmpty(), model.allVars.orEmpty(), model.requiredVars.orEmpty(),
             model.optionalVars.orEmpty(), model.readOnlyVars.orEmpty(), model.readWriteVars.orEmpty()
-        ).flatten()
+        ).flatten().distinctBy { System.identityHashCode(it) }
 
     /**
      * OpenAPI Generator flattens all variants of a `oneOf` into the wrapper, so a property that
