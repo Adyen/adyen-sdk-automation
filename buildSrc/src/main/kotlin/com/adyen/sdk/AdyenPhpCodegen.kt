@@ -77,7 +77,7 @@ class AdyenPhpCodegen : PhpClientCodegen() {
             prop.enumName = toEnumName(prop)
         }
         // allowableValues may be shared with the variant property or immutable, so edit a copy
-        val allowable = prop.allowableValues?.toMutableMap() ?: HashMap()
+        val allowable = prop.allowableValues?.toMutableMap() ?: mutableMapOf()
         allowable["values"] = combined.toList()
         allowable.remove("enumVars")
         prop.allowableValues = allowable
