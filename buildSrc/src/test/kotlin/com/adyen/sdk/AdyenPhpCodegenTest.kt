@@ -2,7 +2,6 @@ package com.adyen.sdk
 
 import groovy.json.JsonOutput
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.openapitools.codegen.DefaultGenerator
@@ -13,143 +12,16 @@ import java.nio.file.Path
 
 class AdyenPhpCodegenTest {
 
-    private fun generateWrapper(
-        outputDir: Path,
-        discriminator: String,
-        mapping: Map<String, String>,
-        variants: List<Pair<String, List<String>?>>
-    ): String {
-        val schemas = linkedMapOf<String, Any>(
-            "Container" to mapOf(
-                "type" to "object",
-                "properties" to mapOf(
-                    "item" to mapOf(
-                        "discriminator" to mapOf(
-                            "propertyName" to discriminator,
-                            "mapping" to mapping.mapValues { "#/components/schemas/${it.value}" }
-                        ),
-                        "oneOf" to variants.map { (name, _) -> mapOf("\$ref" to "#/components/schemas/$name") }
-                    )
-                )
-            )
-        )
-        variants.forEach { (name, enumValues) ->
-            val prop = mutableMapOf<String, Any>("type" to "string")
-            if (enumValues != null) prop["enum"] = enumValues
-            schemas[name] = mapOf("type" to "object", "properties" to mapOf(discriminator to prop))
-        }
-
-        val specFile = outputDir.resolve("spec.json")
-        Files.writeString(
-            specFile,
-            JsonOutput.toJson(
-                mapOf(
-                    "openapi" to "3.0.3",
-                    "info" to mapOf("title" to "Test", "version" to "1"),
-                    "paths" to emptyMap<String, Any>(),
-                    "components" to mapOf("schemas" to schemas)
-                )
-            )
-        )
-
-        val configurator = CodegenConfigurator().apply {
-            setGeneratorName("com.adyen.sdk.AdyenPhpCodegen")
-            setInputSpec(specFile.toString())
-            setOutputDir(outputDir.toString())
-            setModelPackage("Model\\Test")
-            setApiPackage("Service\\Test")
-            setValidateSpec(false)
-            addAdditionalProperty("variableNamingConvention", "camelCase")
-            addAdditionalProperty("invokerPackage", "Adyen")
-            addAdditionalProperty("packageName", "Adyen")
-            addGlobalProperty("models", "")
-            addGlobalProperty("modelDocs", "false")
-            addGlobalProperty("modelTests", "false")
-        }
-
-        try {
-            DefaultGenerator(false).opts(configurator.toClientOptInput()).generate()
-        } finally {
-            GlobalSettings.reset()
-        }
-
-        return Files.readString(outputDir.resolve("lib/Model/Test/ContainerItem.php"))
-    }
-
-    @Test
-    fun `merges discriminator enum values across oneOf variants`(@TempDir tempDir: Path) {
-        val php = generateWrapper(
-            tempDir,
-            discriminator = "taxCountryCode",
-            mapping = mapOf("BR" to "BrTax", "IN" to "InTax"),
-            variants = listOf("BrTax" to listOf("BR"), "InTax" to listOf("IN"))
-        )
-
-        assertThat(php)
-            .contains("const TAX_COUNTRY_CODE_BR = 'BR';")
-            .contains("const TAX_COUNTRY_CODE_IN = 'IN';")
-            .contains("self::TAX_COUNTRY_CODE_BR,")
-            .contains("self::TAX_COUNTRY_CODE_IN,")
-    }
-
-    @Test
-    fun `falls back to discriminator mapping when a variant has no enum`(@TempDir tempDir: Path) {
-        val php = generateWrapper(
-            tempDir,
-            discriminator = "kind",
-            mapping = mapOf("alpha" to "Alpha", "beta" to "Beta"),
-            variants = listOf("Alpha" to null, "Beta" to listOf("beta"))
-        )
-
-        assertThat(php)
-            .contains("const KIND_ALPHA = 'alpha';")
-            .contains("const KIND_BETA = 'beta';")
-            .contains("function getKindAllowableValues()")
-    }
-
-    @Test
-    fun `mapping fallback works regardless of variant order`(@TempDir tempDir: Path) {
-        // Plain-string variant comes last, so OpenAPI Generator initially drops isEnum on the wrapper
-        val php = generateWrapper(
-            tempDir,
-            discriminator = "taxCountryCode",
-            mapping = mapOf("BR" to "BrTax", "IN" to "InTax"),
-            variants = listOf("BrTax" to listOf("BR"), "InTax" to null)
-        )
-
-        assertThat(php)
-            .contains("const TAX_COUNTRY_CODE_BR = 'BR';")
-            .contains("const TAX_COUNTRY_CODE_IN = 'IN';")
-            .contains("function getTaxCountryCodeAllowableValues()")
-            .contains("self::TAX_COUNTRY_CODE_BR,")
-            .contains("self::TAX_COUNTRY_CODE_IN,")
-    }
-
-    @Test
-    fun `does not add extra mapping aliases when variants define enums`(@TempDir tempDir: Path) {
-        val php = generateWrapper(
-            tempDir,
-            discriminator = "type",
-            mapping = mapOf("scheme" to "Card", "legacyAlias" to "Card", "applepay" to "ApplePay"),
-            variants = listOf("Card" to listOf("scheme"), "ApplePay" to listOf("applepay"))
-        )
-
-        assertThat(php)
-            .contains("const TYPE_SCHEME = 'scheme';")
-            .contains("const TYPE_APPLEPAY = 'applepay';")
-            .doesNotContain("LEGACY_ALIAS")
-    }
     private fun generateWithDumpTemplate(outputDir: Path, schemas: Map<String, Any>): Path {
         val templateDir = Files.createDirectories(outputDir.resolve("templates"))
         Files.writeString(
             templateDir.resolve("model.mustache"),
             """
             {{#models}}{{#model}}class={{classname}}
-            isInterface={{#vendorExtensions.x-adyen-oneof-interface}}true{{/vendorExtensions.x-adyen-oneof-interface}}
-            wrapper={{vendorExtensions.x-adyen-oneof-wrapper}}
-            implements={{#vendorExtensions.x-adyen-oneof-interfaces}}{{.}};{{/vendorExtensions.x-adyen-oneof-interfaces}}
+            isInterface={{#discriminator}}{{#oneOf}}{{#-first}}true{{/-first}}{{/oneOf}}{{/discriminator}}
+            implements={{#vendorExtensions.x-implements}}{{.}};{{/vendorExtensions.x-implements}}
             {{#vars}}
-            var {{name}} type={{{dataType}}} doc={{{vendorExtensions.x-adyen-doc-type}}}
+            var {{name}} type={{{dataType}}}
             {{/vars}}
             {{/model}}{{/models}}
             """.trimIndent()
@@ -200,7 +72,7 @@ class AdyenPhpCodegenTest {
         "properties" to mapOf("kind" to mapOf("type" to "string", "enum" to kinds.toList()))
     )
 
-    private fun wrapper(variants: List<String>, mapping: Map<String, String>) = mapOf(
+    private fun union(variants: List<String>, mapping: Map<String, String>) = mapOf(
         "discriminator" to mapOf(
             "propertyName" to "kind",
             "mapping" to mapping.mapValues { "#/components/schemas/${it.value}" }
@@ -208,13 +80,14 @@ class AdyenPhpCodegenTest {
         "oneOf" to variants.map { ref(it) }
     )
 
-    private fun oneOfInterfaceSchemas(): LinkedHashMap<String, Any> = linkedMapOf(
+    private fun schemas(): LinkedHashMap<String, Any> = linkedMapOf(
         "Alpha" to variant("alpha"),
         "Beta" to variant("beta"),
         "Gamma" to variant("gamma"),
         // Gamma is reachable only through the discriminator mapping, not through oneOf
-        "Pet" to wrapper(listOf("Alpha", "Beta"), mapOf("alpha" to "Alpha", "beta" to "Beta", "gamma" to "Gamma")),
-        "Toy" to wrapper(listOf("Beta"), mapOf("beta" to "Beta")),
+        "Pet" to union(listOf("Alpha", "Beta"), mapOf("alpha" to "Alpha", "beta" to "Beta", "gamma" to "Gamma")),
+        "Toy" to union(listOf("Beta"), mapOf("beta" to "Beta")),
+        "UndiscriminatedUnion" to mapOf("oneOf" to listOf(ref("Alpha"), ref("Beta"))),
         "Animal" to mapOf(
             "type" to "object",
             "required" to listOf("animalType"),
@@ -243,56 +116,45 @@ class AdyenPhpCodegenTest {
     )
 
     @Test
-    fun `generates a marker interface per oneOf wrapper`(@TempDir tempDir: Path) {
-        val models = generateWithDumpTemplate(tempDir, oneOfInterfaceSchemas())
+    fun `discriminated oneOf models render in place without extra interface files`(@TempDir tempDir: Path) {
+        val models = generateWithDumpTemplate(tempDir, schemas())
 
-        assertThat(Files.readString(models.resolve("PetInterface.php")))
-            .contains("class=PetInterface\n")
+        assertThat(models.resolve("PetInterface.php")).doesNotExist()
+        assertThat(models.resolve("ToyInterface.php")).doesNotExist()
+        assertThat(Files.readString(models.resolve("Pet.php")))
             .contains("isInterface=true\n")
-            .contains("wrapper=Pet\n")
-        assertThat(Files.readString(models.resolve("ToyInterface.php")))
-            .contains("wrapper=Toy\n")
-        assertThat(Files.readString(models.resolve("Pet.php"))).contains("isInterface=\n")
+            .contains("implements=\n")
+        assertThat(Files.readString(models.resolve("Toy.php")))
+            .contains("isInterface=true\n")
+            .contains("implements=\n")
+        assertThat(Files.readString(models.resolve("Owner.php")))
+            .contains("var pet type=\\Adyen\\Model\\Test\\Pet\n")
+            .contains("var pets type=\\Adyen\\Model\\Test\\Pet[]\n")
+            .contains("var toy type=\\Adyen\\Model\\Test\\Toy\n")
     }
 
     @Test
-    fun `wrappers and variants implement every interface they belong to`(@TempDir tempDir: Path) {
-        val models = generateWithDumpTemplate(tempDir, oneOfInterfaceSchemas())
+    fun `variants implement every discriminated oneOf union they belong to`(@TempDir tempDir: Path) {
+        val models = generateWithDumpTemplate(tempDir, schemas())
 
-        assertThat(Files.readString(models.resolve("Pet.php"))).contains("implements=PetInterface;\n")
-        assertThat(Files.readString(models.resolve("Alpha.php"))).contains("implements=PetInterface;\n")
-        assertThat(Files.readString(models.resolve("Beta.php"))).contains("implements=PetInterface;ToyInterface;\n")
-        assertThat(Files.readString(models.resolve("Gamma.php"))).contains("implements=PetInterface;\n")
+        assertThat(Files.readString(models.resolve("Alpha.php"))).contains("implements=Pet;\n")
+        assertThat(Files.readString(models.resolve("Beta.php"))).contains("implements=Pet;Toy;\n")
+        assertThat(Files.readString(models.resolve("Gamma.php"))).contains("implements=Pet;\n")
         assertThat(Files.readString(models.resolve("Owner.php"))).contains("implements=\n")
     }
 
     @Test
-    fun `property docblock types use the interface while openAPITypes keep the wrapper`(@TempDir tempDir: Path) {
-        val owner = Files.readString(generateWithDumpTemplate(tempDir, oneOfInterfaceSchemas()).resolve("Owner.php"))
+    fun `allOf inheritance and undiscriminated oneOf do not become interfaces`(@TempDir tempDir: Path) {
+        val models = generateWithDumpTemplate(tempDir, schemas())
 
-        assertThat(owner)
-            .contains("var pet type=\\Adyen\\Model\\Test\\Pet doc=\\Adyen\\Model\\Test\\PetInterface\n")
-            .contains("var pets type=\\Adyen\\Model\\Test\\Pet[] doc=\\Adyen\\Model\\Test\\PetInterface[]\n")
-            .contains("var toy type=\\Adyen\\Model\\Test\\Toy doc=\\Adyen\\Model\\Test\\ToyInterface\n")
-            .contains("var animal type=\\Adyen\\Model\\Test\\Animal doc=\n")
-            .contains("var name type=string doc=\n")
-    }
-
-    @Test
-    fun `allOf inheritance with a discriminator gets no interface`(@TempDir tempDir: Path) {
-        val models = generateWithDumpTemplate(tempDir, oneOfInterfaceSchemas())
-
-        assertThat(models.resolve("AnimalInterface.php")).doesNotExist()
-        assertThat(Files.readString(models.resolve("Animal.php"))).contains("implements=\n")
-        assertThat(Files.readString(models.resolve("Dog.php"))).contains("implements=\n")
-    }
-
-    @Test
-    fun `fails when a schema already uses the interface name`(@TempDir tempDir: Path) {
-        val schemas = oneOfInterfaceSchemas().apply { put("PetInterface", variant("other")) }
-
-        assertThatThrownBy { generateWithDumpTemplate(tempDir, schemas) }
-            .isInstanceOf(IllegalStateException::class.java)
-            .hasMessageContaining("Cannot generate oneOf interface PetInterface")
+        assertThat(Files.readString(models.resolve("Animal.php")))
+            .contains("isInterface=\n")
+            .contains("implements=\n")
+        assertThat(Files.readString(models.resolve("Dog.php")))
+            .contains("isInterface=\n")
+            .contains("implements=\n")
+        assertThat(Files.readString(models.resolve("UndiscriminatedUnion.php")))
+            .contains("isInterface=\n")
+            .contains("implements=\n")
     }
 }
