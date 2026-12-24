@@ -21,7 +21,7 @@ class AdyenPhpCodegenTest {
             isInterface={{#discriminator}}{{#oneOf}}{{#-first}}true{{/-first}}{{/oneOf}}{{/discriminator}}
             implements={{#vendorExtensions.x-implements}}{{.}};{{/vendorExtensions.x-implements}}
             {{#vars}}
-            var {{name}} type={{{dataType}}}
+            var {{name}} type={{{dataType}}} returnType={{#vendorExtensions.x-return-type}}{{{.}}}{{/vendorExtensions.x-return-type}}{{^vendorExtensions.x-return-type}}{{{dataType}}}{{/vendorExtensions.x-return-type}}
             {{/vars}}
             {{/model}}{{/models}}
             """.trimIndent()
@@ -128,9 +128,11 @@ class AdyenPhpCodegenTest {
             .contains("isInterface=true\n")
             .contains("implements=\n")
         assertThat(Files.readString(models.resolve("Owner.php")))
-            .contains("var pet type=\\Adyen\\Model\\Test\\Pet\n")
-            .contains("var pets type=\\Adyen\\Model\\Test\\Pet[]\n")
-            .contains("var toy type=\\Adyen\\Model\\Test\\Toy\n")
+            .contains("var pet type=\\Adyen\\Model\\Test\\Pet returnType=\\Adyen\\Model\\Test\\Pet|array\n")
+            .contains("var pets type=\\Adyen\\Model\\Test\\Pet[] returnType=(\\Adyen\\Model\\Test\\Pet|array)[]\n")
+            .contains("var toy type=\\Adyen\\Model\\Test\\Toy returnType=\\Adyen\\Model\\Test\\Toy|array\n")
+            .contains("var animal type=\\Adyen\\Model\\Test\\Animal returnType=\\Adyen\\Model\\Test\\Animal\n")
+            .contains("var name type=string returnType=string\n")
     }
 
     @Test
