@@ -122,7 +122,7 @@ smallServices.forEach { svc ->
 services.forEach { svc ->
     val serviceName = serviceNaming[svc.id]!!
     tasks.named<GenerateTask>("generate${svc.name}") {
-        // Custom generator to merge oneOf discriminator enums across variants
+        // Custom generator to wire discriminated oneOf interfaces onto variants
         generatorName.set("com.adyen.sdk.AdyenPhpCodegen")
         modelPackage.set("Model\\$serviceName")
         apiPackage.set("Service\\$serviceName")
