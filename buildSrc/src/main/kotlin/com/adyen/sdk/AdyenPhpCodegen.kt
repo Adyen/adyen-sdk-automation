@@ -30,7 +30,13 @@ class AdyenPhpCodegen : PhpClientCodegen() {
             }
 
         interfacesByModel.forEach { (className, interfaces) ->
-            modelsByName.getValue(className).vendorExtensions["x-implements"] = interfaces.toList()
+            val extensions = modelsByName.getValue(className).vendorExtensions
+            val existing = when (val current = extensions["x-implements"]) {
+                is Collection<*> -> current.filterIsInstance<String>()
+                is String -> listOf(current)
+                else -> emptyList()
+            }
+            extensions["x-implements"] = (existing + interfaces).distinct()
         }
 
         return result

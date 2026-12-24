@@ -157,4 +157,21 @@ class AdyenPhpCodegenTest {
             .contains("isInterface=\n")
             .contains("implements=\n")
     }
+
+    @Test
+    fun `preserves and deduplicates pre-existing x-implements entries`(@TempDir tempDir: Path) {
+        val customSchemas = linkedMapOf<String, Any>(
+            "Alpha" to (variant("alpha") + ("x-implements" to listOf("CustomInterface", "Pet"))),
+            "Beta" to (variant("beta") + ("x-implements" to "SingleInterface")),
+            "Pet" to union(listOf("Alpha", "Beta"), mapOf("alpha" to "Alpha", "beta" to "Beta")),
+            "Toy" to union(listOf("Beta"), mapOf("beta" to "Beta"))
+        )
+
+        val models = generateWithDumpTemplate(tempDir, customSchemas)
+
+        assertThat(Files.readString(models.resolve("Alpha.php")))
+            .contains("implements=CustomInterface;Pet;\n")
+        assertThat(Files.readString(models.resolve("Beta.php")))
+            .contains("implements=SingleInterface;Pet;Toy;\n")
+    }
 }
