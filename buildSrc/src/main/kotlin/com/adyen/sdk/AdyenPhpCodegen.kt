@@ -1,85 +1,62 @@
 package com.adyen.sdk
 
-import org.openapitools.codegen.CodegenProperty
 import org.openapitools.codegen.languages.PhpClientCodegen
 import org.openapitools.codegen.model.ModelsMap
 
 /**
  * Custom PHP generator used by the PHP Gradle tasks (`com.adyen.sdk.AdyenPhpCodegen`).
  *
- * OpenAPI Generator flattens `oneOf` models into a single PHP class. When variants
- * share a discriminator property (like `taxCountryCode` or `script`), the last variant
- * overwrites the earlier enum values. This merges all variant values back together.
+ * Discriminated `oneOf` models are rendered directly as PHP interfaces by the model
+ * templates. This records those interface names on each implementing variant via
+ * OpenAPI Generator's standard `x-implements` extension, and annotates `oneOf`
+ * property getter return types (`x-return-type`) to include `|array` for the
+ * unknown-discriminator fallback.
  */
 class AdyenPhpCodegen : PhpClientCodegen() {
 
     override fun postProcessAllModels(objs: MutableMap<String, ModelsMap>): MutableMap<String, ModelsMap> {
         val result = super.postProcessAllModels(objs)
-
         val modelsByName = result.values
-            .flatMap { it.models }
+            .flatMap { it.models.orEmpty() }
             .map { it.model }
             .associateBy { it.classname }
 
-        modelsByName.values.forEach { model ->
-            val discriminator = model.discriminator ?: return@forEach
-            if (model.oneOf.isEmpty()) return@forEach
-
-            val discPropName = discriminator.propertyBaseName ?: return@forEach
-            val discProps = (model.vars + model.allVars)
-                .filter { it.baseName == discPropName }
-            if (discProps.isEmpty()) return@forEach
-
-            val merged = LinkedHashSet<Any>()
-            model.oneOf.forEach { childName ->
-                val childModel = modelsByName[childName]
-                val childProp = (childModel?.vars.orEmpty() + childModel?.allVars.orEmpty())
-                    .firstOrNull { it.baseName == discPropName }
-                val childValues = childProp?.allowableValues?.get("values") as? Collection<*>
-                if (!childValues.isNullOrEmpty()) {
-                    merged.addAll(childValues.filterNotNull())
-                } else {
-                    // Fall back to the discriminator mapping if this variant has no inline enum
-                    discriminator.mappedModels
-                        ?.filter { it.modelName == childName }
-                        ?.mapNotNull { it.mappingName }
-                        ?.forEach { merged.add(it) }
-                }
+        val unionNames = mutableSetOf<String>()
+        val interfacesByModel = mutableMapOf<String, MutableSet<String>>()
+        modelsByName.values
+            .filter { it.discriminator != null && it.oneOf.isNotEmpty() }
+            .forEach { union ->
+                unionNames.add(union.classname)
+                val variants = union.oneOf + union.discriminator.mappedModels.orEmpty().mapNotNull { it.modelName }
+                variants
+                    .filter { it != union.classname && modelsByName.containsKey(it) }
+                    .forEach { interfacesByModel.getOrPut(it) { sortedSetOf() }.add(union.classname) }
             }
 
-            if (merged.isEmpty()) return@forEach
+        interfacesByModel.forEach { (className, interfaces) ->
+            val extensions = modelsByName.getValue(className).vendorExtensions
+            val existing = when (val current = extensions["x-implements"]) {
+                is Collection<*> -> current.filterIsInstance<String>()
+                is String -> listOf(current)
+                else -> emptyList()
+            }
+            extensions["x-implements"] = (existing + interfaces).distinct()
+        }
 
-            discProps.forEach { prop ->
-                if (mergeEnumValues(prop, merged)) {
-                    model.hasEnums = true
+        modelsByName.values.forEach { model ->
+            (model.vars + model.allVars).distinct().forEach { prop ->
+                val returnType = when {
+                    !prop.isContainer && prop.complexType in unionNames -> "${prop.dataType}|array"
+                    prop.isArray && prop.items?.complexType in unionNames -> "(${prop.items.dataType}|array)[]"
+                    prop.isMap && prop.items?.complexType in unionNames -> "array<string,${prop.items.dataType}|array>"
+                    else -> null
+                }
+                if (returnType != null) {
+                    prop.vendorExtensions.putIfAbsent("x-return-type", returnType)
                 }
             }
         }
 
         return result
-    }
-
-    private fun mergeEnumValues(prop: CodegenProperty, merged: LinkedHashSet<Any>): Boolean {
-        val existing = (prop.allowableValues?.get("values") as? Collection<*>)
-            ?.filterNotNull()
-            .orEmpty()
-
-        // Skip if nothing is missing so already-complete models keep their exact order
-        if (prop.isEnum && existing.toSet() == merged) return false
-
-        val combined = LinkedHashSet<Any>().apply {
-            addAll(existing)
-            addAll(merged)
-        }
-
-        prop.isEnum = true
-        if (prop.enumName.isNullOrBlank()) {
-            prop.enumName = toEnumName(prop)
-        }
-        val allowable = prop.allowableValues ?: HashMap<String, Any>().also { prop.allowableValues = it }
-        allowable["values"] = combined.toList()
-        allowable.remove("enumVars")
-        updateCodegenPropertyEnum(prop)
-        return true
     }
 }
