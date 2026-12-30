@@ -24,8 +24,24 @@ object SpecProcessor {
                     }
                 }
             }
+            markPatchRequestBody(json, endpoint as? Map<*, *>)
         }
 
         return JsonOutput.prettyPrint(JsonOutput.toJson(json))
+    }
+
+    // PATCH leaves omitted fields unchanged, so templates must be able to skip default values in these models
+    private fun markPatchRequestBody(json: Map<String, Any>, endpoint: Map<*, *>?) {
+        val operation = endpoint?.get("patch") as? Map<*, *>
+        val requestBody = operation?.get("requestBody") as? Map<*, *>
+        val content = requestBody?.get("content") as? Map<*, *>
+        val schemas = (json["components"] as? Map<*, *>)?.get("schemas") as? Map<*, *>
+
+        content?.values?.forEach { mediaType ->
+            val schema = (mediaType as? Map<*, *>)?.get("schema") as? Map<*, *>
+            val name = (schema?.get("\$ref") as? String)?.substringAfterLast("/")
+            @Suppress("UNCHECKED_CAST")
+            (schemas?.get(name) as? MutableMap<String, Any>)?.put("x-patch-request-body", true)
+        }
     }
 }
