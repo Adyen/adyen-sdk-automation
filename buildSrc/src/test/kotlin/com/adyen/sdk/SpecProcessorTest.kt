@@ -98,4 +98,26 @@ class SpecProcessorTest {
         assertThat(schemas["UpdateSweep"]).isEqualTo(mapOf("type" to "object", "x-patch-request-body" to true))
         assertThat(schemas["CreateSweep"]).isEqualTo(mapOf("type" to "object"))
     }
+
+    @Test
+    fun `marks a nullable request body of PATCH operations`() {
+        val input = """
+            {
+              "openapi": "3.1.0",
+              "paths": {
+                "/sweeps": {
+                  "patch": {
+                    "requestBody": {"content": {"application/json": {"schema": {"${'$'}ref": "#/components/schemas/UpdateSweep", "nullable": true}}}}
+                  }
+                }
+              },
+              "components": {"schemas": {"UpdateSweep": {"type": "object"}}}
+            }
+        """.trimIndent()
+
+        val json = JsonSlurper().parseText(SpecProcessor.process(input)) as Map<*, *>
+        val schemas = (json["components"] as Map<*, *>)["schemas"] as Map<*, *>
+
+        assertThat(schemas["UpdateSweep"]).isEqualTo(mapOf("type" to "object", "x-patch-request-body" to true))
+    }
 }

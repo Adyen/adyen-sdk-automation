@@ -39,7 +39,10 @@ object SpecProcessor {
 
         content?.values?.forEach { mediaType ->
             val schema = (mediaType as? Map<*, *>)?.get("schema") as? Map<*, *>
-            val name = (schema?.get("\$ref") as? String)?.substringAfterLast("/")
+            // OpenApi30Converter wraps a nullable reference in allOf
+            val wrapped = (schema?.get("allOf") as? List<*>)?.singleOrNull() as? Map<*, *>
+            val reference = (schema?.get("\$ref") ?: wrapped?.get("\$ref")) as? String
+            val name = reference?.substringAfterLast("/")
             @Suppress("UNCHECKED_CAST")
             (schemas?.get(name) as? MutableMap<String, Any>)?.put("x-patch-request-body", true)
         }
